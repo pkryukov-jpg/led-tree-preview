@@ -27,28 +27,40 @@
     #canvas-container:active {
       cursor: grabbing;
     }
-    /* Видео спрятано, Three.js берет из него кадры */
     #led-video {
       display: none;
     }
-    /* Подсказка для заказчика */
     .hint {
       position: absolute;
       bottom: 25px;
       left: 50%;
       transform: translateX(-50%);
-      color: rgba(255, 255, 255, 0.75);
-      background: rgba(0, 0, 0, 0.6);
+      color: rgba(255, 255, 255, 0.85);
+      background: rgba(0, 0, 0, 0.65);
       backdrop-filter: blur(8px);
       padding: 10px 22px;
       border-radius: 30px;
       font-size: 14px;
-      letter-spacing: 0.5px;
+      letter-spacing: 0.4px;
       pointer-events: none;
-      box-shadow: 0 4px 15px rgba(0,0,0,0.3);
-      border: 1px solid rgba(255,255,255,0.1);
+      box-shadow: 0 4px 15px rgba(0,0,0,0.35);
+      border: 1px solid rgba(255,255,255,0.12);
     }
-    /* Кнопка первого клика (требование браузеров для запуска видео) */
+    #error-banner {
+      display: none;
+      position: absolute;
+      top: 16px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(180, 30, 35, 0.92);
+      color: #fff;
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 13px;
+      z-index: 20;
+      max-width: 90%;
+      text-align: center;
+    }
     #overlay {
       position: absolute;
       top: 0;
@@ -64,47 +76,54 @@
       transition: opacity 0.4s ease;
     }
     #overlay button {
-      background: #ff2a44;
+      background: #d91c24;
       color: #fff;
       border: none;
-      padding: 15px 35px;
+      padding: 16px 36px;
       font-size: 16px;
       font-weight: 600;
       border-radius: 8px;
       cursor: pointer;
-      box-shadow: 0 4px 20px rgba(255, 42, 68, 0.4);
+      box-shadow: 0 4px 20px rgba(217, 28, 36, 0.45);
       transition: transform 0.15s ease, background 0.2s;
     }
     #overlay button:hover {
-      background: #ff475e;
+      background: #ef2b33;
       transform: scale(1.03);
     }
+    #overlay button:disabled {
+      background: #444;
+      box-shadow: none;
+      cursor: wait;
+      transform: none;
+    }
     #status {
-      margin-top: 15px;
+      margin-top: 16px;
       font-size: 14px;
-      color: #888;
+      color: #9aa0a6;
+      text-align: center;
+      max-width: 600px;
+      line-height: 1.5;
+      padding: 0 16px;
     }
   </style>
 
-  <!-- Three.js и контроллеры через CDN -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
 </head>
 <body>
 
-  <!-- Оверлей для первого клика -->
+  <div id="error-banner"></div>
+
   <div id="overlay">
-    <button id="start-btn">▶ Запустить 3D-просмотр</button>
-    <div id="status">Загрузка компонентов...</div>
+    <button id="start-btn" disabled>Загрузка сцены...</button>
+    <div id="status">Подготовка 3D-модели...</div>
   </div>
 
-  <div class="hint">↔ Зажмите левую кнопку мыши, чтобы вращать конструкцию</div>
+  <div class="hint">↔ Зажмите левую кнопку мыши, чтобы вращать конструкцию вокруг оси</div>
 
-  <!-- Скрытый тег видео -->
-  <video id="led-video" src="video.mp4" loop muted playsinline crossorigin="anonymous"></video>
-
-  <!-- Контейнер для Three.js сцены -->
+  <video id="led-video" loop muted playsinline preload="auto" crossorigin="anonymous"></video>
   <div id="canvas-container"></div>
 
   <script>
@@ -113,14 +132,20 @@
     const overlay = document.getElementById('overlay');
     const startBtn = document.getElementById('start-btn');
     const statusText = document.getElementById('status');
+    const errorBanner = document.getElementById('error-banner');
 
-    // 1. Инициализация сцены Three.js
+    function showErrorBanner(msg) {
+      errorBanner.innerText = msg;
+      errorBanner.style.display = 'block';
+    }
+
+    // 1. Сцена
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x13161c);
+    scene.background = new THREE.Color(0x141820);
 
     // 2. Камера
-    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
-    camera.position.set(0, 1.8, 6.5); // высота на уровне глаз и отдаление
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
+    camera.position.set(0, 2.2, 8.0);
 
     // 3. Рендерер
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -128,116 +153,223 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.1;
+    renderer.toneMappingExposure = 1.15;
     container.appendChild(renderer.domElement);
 
-    // 4. Ограниченные контроллеры вращения (только вокруг оси Y)
+    // 4. Встроенная студийная HDRI-среда (чтобы металл, хром, глянец и PBR-материалы из Blender не были черными!)
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    pmremGenerator.compileEquirectangularShader();
+
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x2c3340);
+
+    // Светлые софтбоксы со всех сторон для реалистичных бликов на металле и глянце
+    const panelMat1 = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const panelMat2 = new THREE.MeshBasicMaterial({ color: 0xdbe6ff });
+    const panelMat3 = new THREE.MeshBasicMaterial({ color: 0xffe8d6 });
+
+    const topPanel = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), panelMat1);
+    topPanel.position.set(0, 10, 0);
+    topPanel.rotation.x = Math.PI / 2;
+    envScene.add(topPanel);
+
+    const frontPanel = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), panelMat2);
+    frontPanel.position.set(0, 3, 10);
+    frontPanel.lookAt(0, 3, 0);
+    envScene.add(frontPanel);
+
+    const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), panelMat3);
+    backPanel.position.set(0, 3, -10);
+    backPanel.lookAt(0, 3, 0);
+    envScene.add(backPanel);
+
+    const leftPanel = new THREE.Mesh(new THREE.PlaneGeometry(12, 10), panelMat1);
+    leftPanel.position.set(-10, 4, 0);
+    leftPanel.lookAt(0, 4, 0);
+    envScene.add(leftPanel);
+
+    const rightPanel = new THREE.Mesh(new THREE.PlaneGeometry(12, 10), panelMat2);
+    rightPanel.position.set(10, 4, 0);
+    rightPanel.lookAt(0, 4, 0);
+    envScene.add(rightPanel);
+
+    scene.environment = pmremGenerator.fromScene(envScene, 0.04).texture;
+    pmremGenerator.dispose();
+
+    // 5. Прямое студийное освещение
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b4252, 1.1);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
+    keyLight.position.set(6, 10, 7);
+    scene.add(keyLight);
+
+    const fillLight = new THREE.DirectionalLight(0xdbe8ff, 0.8);
+    fillLight.position.set(-7, 6, -5);
+    scene.add(fillLight);
+
+    const rimLight = new THREE.DirectionalLight(0xffffff, 0.7);
+    rimLight.position.set(0, 8, -8);
+    scene.add(rimLight);
+
+    // 6. Вращение строго вокруг вертикальной оси
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
-    controls.dampingFactor = 0.05;
-    controls.enableZoom = false; // Отключаем зум по запросу
-    controls.enablePan = false;  // Отключаем смещение (панорамирование)
-    
-    // Блокируем наклон по вертикали (камера смотрит строго на конструкцию)
-    // 1.45 радиан — это комфортный угол чуть сверху вниз (примерно как на фото в интерьере)
-    controls.minPolarAngle = 1.45;
-    controls.maxPolarAngle = 1.45;
-    controls.target.set(0, 1.5, 0); // Фокус на центр пирамиды
+    controls.dampingFactor = 0.06;
+    controls.enableZoom = false;
+    controls.enablePan = false;
+    controls.minPolarAngle = 1.38;
+    controls.maxPolarAngle = 1.38;
 
-    // 5. Освещение окружения
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
-    scene.add(ambientLight);
+    // 7. Загрузка видео с автоподбором регистра имени (Video.mp4 или video.mp4)
+    const videoCandidates = ['Video.mp4', 'video.mp4'];
+    let videoIndex = 0;
+    let videoReady = false;
 
-    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
-    dirLight.position.set(5, 10, 7);
-    scene.add(dirLight);
+    function loadNextVideoCandidate() {
+      if (videoIndex >= videoCandidates.length) {
+        showErrorBanner('Не найден файл Video.mp4 / video.mp4 рядом с index.html (или превышен лимит загрузки GitHub 25 МБ).');
+        return;
+      }
+      video.src = videoCandidates[videoIndex] + '?v=' + Date.now();
+      video.load();
+    }
 
-    // Пол с легким зеркальным отражением для презентабельности
-    const floorGeo = new THREE.PlaneGeometry(30, 30);
-    const floorMat = new THREE.MeshStandardMaterial({ 
-      color: 0x0a0c10, 
-      roughness: 0.3, 
-      metalness: 0.2 
+    video.addEventListener('canplay', () => {
+      videoReady = true;
     });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.y = 0;
-    scene.add(floor);
 
-    // 6. Подготовка текстуры из видео
+    video.addEventListener('error', () => {
+      videoIndex++;
+      loadNextVideoCandidate();
+    });
+
+    loadNextVideoCandidate();
+
+    // 8. Видеотекстура для GLTF/GLB
     const videoTexture = new THREE.VideoTexture(video);
+    videoTexture.flipY = false; // Обязательно для UV из GLB
     videoTexture.minFilter = THREE.LinearFilter;
     videoTexture.magFilter = THREE.LinearFilter;
-    videoTexture.format = THREE.RGBAFormat;
+    videoTexture.generateMipmaps = false;
     videoTexture.encoding = THREE.sRGBEncoding;
 
-    // Материал светодиодного экрана: самосветящийся (Emissive)
+    // Материал LED-экранов
     const ledMaterial = new THREE.MeshStandardMaterial({
-      map: videoTexture,
+      color: new THREE.Color(0x050505),
       emissiveMap: videoTexture,
       emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 1.0, // яркость свечения LED экранов
-      roughness: 0.2,
-      metalness: 0.1
+      emissiveIntensity: 1.0,
+      roughness: 0.25,
+      metalness: 0.0,
+      toneMapped: false
     });
 
-    // 7. Загрузка 3D-модели (tree.glb)
+    function isLedMaterial(mat) {
+      if (!mat || !mat.name) return false;
+      const name = mat.name.trim().toLowerCase();
+      return name === 'video_led' || name.startsWith('video_led.') || name === 'material.001';
+    }
+
+    // 9. Загрузка модели с автоподбором регистра имени (Tree.glb или tree.glb)
     const loader = new THREE.GLTFLoader();
-    statusText.innerText = "Загрузка 3D-модели (tree.glb)...";
+    const modelCandidates = ['Tree.glb', 'tree.glb'];
 
-    loader.load(
-      'Tree.glb',
-      (gltf) => {
-        const model = gltf.scene;
-
-        // Применяем текстуру ко всем граням с UV
-        model.traverse((child) => {
-          if (child.isMesh) {
-            child.material = ledMaterial;
-            child.castShadow = true;
-          }
-        });
-
-        // Центрируем модель
-        const box = new THREE.Box3().setFromObject(model);
-        const center = box.getCenter(new THREE.Vector3());
-        model.position.y -= box.min.y; // ставим основание пирамиды ровно на пол
-        controls.target.set(0, (box.max.y - box.min.y) / 2, 0);
-
-        scene.add(model);
-        statusText.innerText = "Готово к запуску";
-      },
-      (xhr) => {
-        if (xhr.lengthComputable) {
-          const percent = Math.round((xhr.loaded / xhr.total) * 100);
-          statusText.innerText = `Загрузка: ${percent}%`;
-        }
-      },
-      (error) => {
-        console.error('Ошибка загрузки модели:', error);
-        statusText.innerHTML = "<span style='color:#ff5555'>Не найден файл tree.glb рядом с html!</span>";
+    function loadModel(candidateIdx) {
+      if (candidateIdx >= modelCandidates.length) {
+        startBtn.innerText = 'Ошибка загрузки';
+        statusText.innerHTML = "<span style='color:#ff5555'>Не найден файл Tree.glb или tree.glb рядом с index.html</span>";
+        return;
       }
-    );
 
-    // 8. Запуск видео и скрытие оверлея по клику
+      const url = modelCandidates[candidateIdx] + '?v=' + Date.now();
+
+      loader.load(
+        url,
+        (gltf) => {
+          const model = gltf.scene;
+          let replacedCount = 0;
+          const allMaterials = new Set();
+
+          model.traverse((child) => {
+            if (child.isMesh) {
+              if (Array.isArray(child.material)) {
+                child.material = child.material.map((mat) => {
+                  if (mat && mat.name) allMaterials.add(mat.name);
+                  if (isLedMaterial(mat)) {
+                    replacedCount++;
+                    return ledMaterial;
+                  }
+                  return mat;
+                });
+              } else if (child.material) {
+                if (child.material.name) allMaterials.add(child.material.name);
+                if (isLedMaterial(child.material)) {
+                  replacedCount++;
+                  child.material = ledMaterial;
+                }
+              }
+            }
+          });
+
+          scene.add(model);
+
+          // Центрируем вращение строго по объекту Tree
+          const treeObj = model.getObjectByName('Tree') || model;
+          const box = new THREE.Box3().setFromObject(treeObj);
+          const center = box.getCenter(new THREE.Vector3());
+          const size = box.getSize(new THREE.Vector3());
+
+          const maxDim = Math.max(size.x, size.y, size.z);
+          const distance = maxDim * 2.55;
+          controls.target.set(center.x, center.y + 0.05, center.z);
+          camera.position.set(center.x, center.y + maxDim * 0.35, center.z + distance);
+          controls.update();
+
+          startBtn.disabled = false;
+          startBtn.innerText = '▶ Запустить 3D-просмотр';
+          statusText.innerText = replacedCount > 0
+            ? `Готово (${modelCandidates[candidateIdx]} • материалы: ${[...allMaterials].join(', ')})`
+            : `Модель загружена, но материал Video_Led не найден! Найдены: ${[...allMaterials].join(', ') || 'без имени'}`;
+        },
+        (xhr) => {
+          if (xhr.lengthComputable) {
+            const percent = Math.round((xhr.loaded / xhr.total) * 100);
+            statusText.innerText = `Загрузка 3D-модели: ${percent}%`;
+          }
+        },
+        (error) => {
+          console.warn('Не удалось загрузить ' + modelCandidates[candidateIdx], error);
+          loadModel(candidateIdx + 1);
+        }
+      );
+    }
+
+    loadModel(0);
+
+    // 10. Запуск видео по клику
     startBtn.addEventListener('click', () => {
       video.play().then(() => {
         overlay.style.opacity = '0';
         setTimeout(() => overlay.style.display = 'none', 400);
       }).catch(err => {
-        console.warn("Autoplay error:", err);
-        overlay.style.display = 'none';
+        console.warn("Ошибка запуска видео:", err);
+        overlay.style.opacity = '0';
+        setTimeout(() => overlay.style.display = 'none', 400);
+        if (!videoReady) {
+          showErrorBanner('Видеофайл не загрузился. Проверьте наличие Video.mp4 / video.mp4 в репозитории.');
+        }
       });
     });
 
-    // 9. Адаптация под изменение размеров окна браузера
+    // 11. Ресайз окна браузера
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // 10. Цикл анимации и рендера
+    // 12. Рендер-цикл
     function animate() {
       requestAnimationFrame(animate);
       controls.update();
