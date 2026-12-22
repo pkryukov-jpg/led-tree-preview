@@ -87,8 +87,9 @@
       font-size: 14px;
       color: #9aa0a6;
       text-align: center;
-      max-width: 560px;
+      max-width: 600px;
       line-height: 1.5;
+      padding: 0 20px;
     }
   </style>
 
@@ -133,7 +134,7 @@
     renderer.toneMappingExposure = 0.95;
     container.appendChild(renderer.domElement);
 
-    // Мягкое студийное окружение для отражений на металле и глянце (без него металл выглядит чёрным)
+    // Студийное окружение (нужно для хрома столбиков, но приглушено для матовых материалов)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
 
@@ -146,11 +147,11 @@
     controls.minPolarAngle = 1.38;
     controls.maxPolarAngle = 1.38;
 
-    // 5. Умеренный студийный свет (без пересвета, чтобы цвета не выгорали в белый)
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x222630, 0.35);
+    // 5. Направленный свет (даёт объём колонне и звезде без засветки)
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x1a1e26, 0.35);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 0.65);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.8);
     keyLight.position.set(6, 10, 7);
     scene.add(keyLight);
 
@@ -160,38 +161,39 @@
 
     // 6. Видеотекстура для GLTF/GLB
     const videoTexture = new THREE.VideoTexture(video);
-    videoTexture.flipY = false; // Обязательно для UV из GLB
+    videoTexture.flipY = false;
     videoTexture.minFilter = THREE.LinearFilter;
     videoTexture.magFilter = THREE.LinearFilter;
     videoTexture.generateMipmaps = false;
     videoTexture.encoding = THREE.sRGBEncoding;
 
-    // Полностью МАТОВЫЙ самосветящийся LED-экран (MeshBasicMaterial не ловит блики от ламп)
+    // Полностью матовый LED-экран без бликов
     const ledMaterial = new THREE.MeshBasicMaterial({
       map: videoTexture,
       toneMapped: false
     });
 
-    // Глубокий чёрный материал для крышек этажей (Cover)
+    // Глубокий чёрный сатин для крышек этажей (envMapIntensity = 0.05 убирает серый отсвет потолка!)
     const coverMaterial = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x09090b),
-      roughness: 0.45,
-      metalness: 0.1
+      color: new THREE.Color(0x0a0a0c),
+      roughness: 0.7,
+      metalness: 0.0,
+      envMapIntensity: 0.05
     });
 
     function isLedMaterial(mat) {
       if (!mat || !mat.name) return false;
-      const name = mat.name.toLowerCase();
+      const name = mat.name.trim().toLowerCase();
       return name.includes('video_led') || name === 'material.001' || name === 'led_video';
     }
 
     function isCoverMaterial(mat) {
       if (!mat || !mat.name) return false;
-      const name = mat.name.toLowerCase();
-      return name === 'cover' || name.startsWith('cover.');
+      const name = mat.name.trim().toLowerCase();
+      return name === 'cover' || name.startsWith('cover.') || name.includes('cover');
     }
 
-    // Автоматический подбор имени видеофайла (Video.mp4 или video.mp4)
+    // Автоматический подбор имени видеофайла
     let triedLowerVideo = false;
     video.addEventListener('error', () => {
       if (!triedLowerVideo) {
@@ -203,7 +205,7 @@
       }
     });
 
-    // 7. Загрузка модели (автопроверка Tree.glb и tree.glb)
+    // 7. Загрузка модели (Tree.glb / tree.glb)
     const loader = new THREE.GLTFLoader();
 
     function onModelLoaded(gltf) {
@@ -224,6 +226,15 @@
               replacedCover++;
               return coverMaterial;
             }
+            // Для остальных нематовых/неметаллических объектов приглушаем белое окружение,
+            // чтобы колонна и пол не выгорали в сплошной белый/серый цвет
+            if (mat && mat.isMeshStandardMaterial) {
+              if ((mat.metalness || 0) < 0.5) {
+                mat.envMapIntensity = 0.2;
+              } else {
+                mat.envMapIntensity = 1.0; // Металл столбиков остается блестящим
+              }
+            }
             return mat;
           };
 
@@ -235,7 +246,6 @@
         }
       });
 
-      console.log('Материалы в модели:', [...foundMaterials]);
       scene.add(model);
 
       // Центрируем вращение строго по объекту Tree
@@ -252,9 +262,13 @@
 
       startBtn.disabled = false;
       startBtn.innerText = '▶ Запустить 3D-просмотр';
-      statusText.innerText = replacedLed > 0
-        ? 'Готово к запуску'
-        : 'Модель загружена (материал Video_Led не найден)';
+
+      if (replacedLed > 0 && replacedCover > 0) {
+        statusText.innerText = 'Готово к запуску';
+      } else {
+        const list = [...foundMaterials].join(', ') || 'нет имён';
+        statusText.innerText = `Готово (найденные материалы: ${list})`;
+      }
     }
 
     function onLoadProgress(xhr) {
@@ -264,7 +278,6 @@
       }
     }
 
-    // Сначала пробуем Tree.glb, если на сервере файл с маленькой буквы — грузим tree.glb
     loader.load(
       'Tree.glb?v=' + Date.now(),
       onModelLoaded,
