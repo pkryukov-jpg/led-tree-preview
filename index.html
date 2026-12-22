@@ -46,21 +46,6 @@
       box-shadow: 0 4px 15px rgba(0,0,0,0.35);
       border: 1px solid rgba(255,255,255,0.12);
     }
-    #error-banner {
-      display: none;
-      position: absolute;
-      top: 16px;
-      left: 50%;
-      transform: translateX(-50%);
-      background: rgba(180, 30, 35, 0.92);
-      color: #fff;
-      padding: 10px 20px;
-      border-radius: 8px;
-      font-size: 13px;
-      z-index: 20;
-      max-width: 90%;
-      text-align: center;
-    }
     #overlay {
       position: absolute;
       top: 0;
@@ -102,19 +87,17 @@
       font-size: 14px;
       color: #9aa0a6;
       text-align: center;
-      max-width: 600px;
+      max-width: 560px;
       line-height: 1.5;
-      padding: 0 16px;
     }
   </style>
 
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/environments/RoomEnvironment.js"></script>
 </head>
 <body>
-
-  <div id="error-banner"></div>
 
   <div id="overlay">
     <button id="start-btn" disabled>Загрузка сцены...</button>
@@ -123,7 +106,7 @@
 
   <div class="hint">↔ Зажмите левую кнопку мыши, чтобы вращать конструкцию вокруг оси</div>
 
-  <video id="led-video" loop muted playsinline preload="auto" crossorigin="anonymous"></video>
+  <video id="led-video" src="Video.mp4" loop muted playsinline preload="auto" crossorigin="anonymous"></video>
   <div id="canvas-container"></div>
 
   <script>
@@ -132,20 +115,14 @@
     const overlay = document.getElementById('overlay');
     const startBtn = document.getElementById('start-btn');
     const statusText = document.getElementById('status');
-    const errorBanner = document.getElementById('error-banner');
-
-    function showErrorBanner(msg) {
-      errorBanner.innerText = msg;
-      errorBanner.style.display = 'block';
-    }
 
     // 1. Сцена
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x141820);
+    scene.background = new THREE.Color(0x11141a);
 
     // 2. Камера
     const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 200);
-    camera.position.set(0, 2.2, 8.0);
+    camera.position.set(0, 2.2, 7.5);
 
     // 3. Рендерер
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
@@ -153,66 +130,14 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 0.95;
     container.appendChild(renderer.domElement);
 
-    // 4. Встроенная студийная HDRI-среда (чтобы металл, хром, глянец и PBR-материалы из Blender не были черными!)
+    // Мягкое студийное окружение для отражений на металле и глянце (без него металл выглядит чёрным)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    pmremGenerator.compileEquirectangularShader();
+    scene.environment = pmremGenerator.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
 
-    const envScene = new THREE.Scene();
-    envScene.background = new THREE.Color(0x2c3340);
-
-    // Светлые софтбоксы со всех сторон для реалистичных бликов на металле и глянце
-    const panelMat1 = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const panelMat2 = new THREE.MeshBasicMaterial({ color: 0xdbe6ff });
-    const panelMat3 = new THREE.MeshBasicMaterial({ color: 0xffe8d6 });
-
-    const topPanel = new THREE.Mesh(new THREE.PlaneGeometry(16, 16), panelMat1);
-    topPanel.position.set(0, 10, 0);
-    topPanel.rotation.x = Math.PI / 2;
-    envScene.add(topPanel);
-
-    const frontPanel = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), panelMat2);
-    frontPanel.position.set(0, 3, 10);
-    frontPanel.lookAt(0, 3, 0);
-    envScene.add(frontPanel);
-
-    const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(14, 10), panelMat3);
-    backPanel.position.set(0, 3, -10);
-    backPanel.lookAt(0, 3, 0);
-    envScene.add(backPanel);
-
-    const leftPanel = new THREE.Mesh(new THREE.PlaneGeometry(12, 10), panelMat1);
-    leftPanel.position.set(-10, 4, 0);
-    leftPanel.lookAt(0, 4, 0);
-    envScene.add(leftPanel);
-
-    const rightPanel = new THREE.Mesh(new THREE.PlaneGeometry(12, 10), panelMat2);
-    rightPanel.position.set(10, 4, 0);
-    rightPanel.lookAt(0, 4, 0);
-    envScene.add(rightPanel);
-
-    scene.environment = pmremGenerator.fromScene(envScene, 0.04).texture;
-    pmremGenerator.dispose();
-
-    // 5. Прямое студийное освещение
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x3b4252, 1.1);
-    scene.add(hemiLight);
-
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.1);
-    keyLight.position.set(6, 10, 7);
-    scene.add(keyLight);
-
-    const fillLight = new THREE.DirectionalLight(0xdbe8ff, 0.8);
-    fillLight.position.set(-7, 6, -5);
-    scene.add(fillLight);
-
-    const rimLight = new THREE.DirectionalLight(0xffffff, 0.7);
-    rimLight.position.set(0, 8, -8);
-    scene.add(rimLight);
-
-    // 6. Вращение строго вокруг вертикальной оси
+    // 4. Вращение строго вокруг вертикальной оси
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
@@ -221,32 +146,19 @@
     controls.minPolarAngle = 1.38;
     controls.maxPolarAngle = 1.38;
 
-    // 7. Загрузка видео с автоподбором регистра имени (Video.mp4 или video.mp4)
-    const videoCandidates = ['Video.mp4', 'video.mp4'];
-    let videoIndex = 0;
-    let videoReady = false;
+    // 5. Умеренный студийный свет (без пересвета, чтобы цвета не выгорали в белый)
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x222630, 0.35);
+    scene.add(hemiLight);
 
-    function loadNextVideoCandidate() {
-      if (videoIndex >= videoCandidates.length) {
-        showErrorBanner('Не найден файл Video.mp4 / video.mp4 рядом с index.html (или превышен лимит загрузки GitHub 25 МБ).');
-        return;
-      }
-      video.src = videoCandidates[videoIndex] + '?v=' + Date.now();
-      video.load();
-    }
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.65);
+    keyLight.position.set(6, 10, 7);
+    scene.add(keyLight);
 
-    video.addEventListener('canplay', () => {
-      videoReady = true;
-    });
+    const fillLight = new THREE.DirectionalLight(0xdbe8ff, 0.35);
+    fillLight.position.set(-7, 6, -5);
+    scene.add(fillLight);
 
-    video.addEventListener('error', () => {
-      videoIndex++;
-      loadNextVideoCandidate();
-    });
-
-    loadNextVideoCandidate();
-
-    // 8. Видеотекстура для GLTF/GLB
+    // 6. Видеотекстура для GLTF/GLB
     const videoTexture = new THREE.VideoTexture(video);
     videoTexture.flipY = false; // Обязательно для UV из GLB
     videoTexture.minFilter = THREE.LinearFilter;
@@ -254,122 +166,142 @@
     videoTexture.generateMipmaps = false;
     videoTexture.encoding = THREE.sRGBEncoding;
 
-    // Материал LED-экранов
-    const ledMaterial = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x050505),
-      emissiveMap: videoTexture,
-      emissive: new THREE.Color(0xffffff),
-      emissiveIntensity: 1.0,
-      roughness: 0.25,
-      metalness: 0.0,
+    // Полностью МАТОВЫЙ самосветящийся LED-экран (MeshBasicMaterial не ловит блики от ламп)
+    const ledMaterial = new THREE.MeshBasicMaterial({
+      map: videoTexture,
       toneMapped: false
+    });
+
+    // Глубокий чёрный материал для крышек этажей (Cover)
+    const coverMaterial = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(0x09090b),
+      roughness: 0.45,
+      metalness: 0.1
     });
 
     function isLedMaterial(mat) {
       if (!mat || !mat.name) return false;
-      const name = mat.name.trim().toLowerCase();
-      return name === 'video_led' || name.startsWith('video_led.') || name === 'material.001';
+      const name = mat.name.toLowerCase();
+      return name.includes('video_led') || name === 'material.001' || name === 'led_video';
     }
 
-    // 9. Загрузка модели с автоподбором регистра имени (Tree.glb или tree.glb)
-    const loader = new THREE.GLTFLoader();
-    const modelCandidates = ['Tree.glb', 'tree.glb'];
+    function isCoverMaterial(mat) {
+      if (!mat || !mat.name) return false;
+      const name = mat.name.toLowerCase();
+      return name === 'cover' || name.startsWith('cover.');
+    }
 
-    function loadModel(candidateIdx) {
-      if (candidateIdx >= modelCandidates.length) {
-        startBtn.innerText = 'Ошибка загрузки';
-        statusText.innerHTML = "<span style='color:#ff5555'>Не найден файл Tree.glb или tree.glb рядом с index.html</span>";
-        return;
+    // Автоматический подбор имени видеофайла (Video.mp4 или video.mp4)
+    let triedLowerVideo = false;
+    video.addEventListener('error', () => {
+      if (!triedLowerVideo) {
+        triedLowerVideo = true;
+        video.src = 'video.mp4';
+        video.load();
+      } else {
+        statusText.innerHTML = "<span style='color:#ff5555'>Не удалось загрузить Video.mp4 / video.mp4</span>";
       }
+    });
 
-      const url = modelCandidates[candidateIdx] + '?v=' + Date.now();
+    // 7. Загрузка модели (автопроверка Tree.glb и tree.glb)
+    const loader = new THREE.GLTFLoader();
 
-      loader.load(
-        url,
-        (gltf) => {
-          const model = gltf.scene;
-          let replacedCount = 0;
-          const allMaterials = new Set();
+    function onModelLoaded(gltf) {
+      const model = gltf.scene;
+      let replacedLed = 0;
+      let replacedCover = 0;
+      const foundMaterials = new Set();
 
-          model.traverse((child) => {
-            if (child.isMesh) {
-              if (Array.isArray(child.material)) {
-                child.material = child.material.map((mat) => {
-                  if (mat && mat.name) allMaterials.add(mat.name);
-                  if (isLedMaterial(mat)) {
-                    replacedCount++;
-                    return ledMaterial;
-                  }
-                  return mat;
-                });
-              } else if (child.material) {
-                if (child.material.name) allMaterials.add(child.material.name);
-                if (isLedMaterial(child.material)) {
-                  replacedCount++;
-                  child.material = ledMaterial;
-                }
-              }
+      model.traverse((child) => {
+        if (child.isMesh) {
+          const processMat = (mat) => {
+            if (mat && mat.name) foundMaterials.add(mat.name);
+            if (isLedMaterial(mat)) {
+              replacedLed++;
+              return ledMaterial;
             }
-          });
+            if (isCoverMaterial(mat)) {
+              replacedCover++;
+              return coverMaterial;
+            }
+            return mat;
+          };
 
-          scene.add(model);
-
-          // Центрируем вращение строго по объекту Tree
-          const treeObj = model.getObjectByName('Tree') || model;
-          const box = new THREE.Box3().setFromObject(treeObj);
-          const center = box.getCenter(new THREE.Vector3());
-          const size = box.getSize(new THREE.Vector3());
-
-          const maxDim = Math.max(size.x, size.y, size.z);
-          const distance = maxDim * 2.55;
-          controls.target.set(center.x, center.y + 0.05, center.z);
-          camera.position.set(center.x, center.y + maxDim * 0.35, center.z + distance);
-          controls.update();
-
-          startBtn.disabled = false;
-          startBtn.innerText = '▶ Запустить 3D-просмотр';
-          statusText.innerText = replacedCount > 0
-            ? `Готово (${modelCandidates[candidateIdx]} • материалы: ${[...allMaterials].join(', ')})`
-            : `Модель загружена, но материал Video_Led не найден! Найдены: ${[...allMaterials].join(', ') || 'без имени'}`;
-        },
-        (xhr) => {
-          if (xhr.lengthComputable) {
-            const percent = Math.round((xhr.loaded / xhr.total) * 100);
-            statusText.innerText = `Загрузка 3D-модели: ${percent}%`;
+          if (Array.isArray(child.material)) {
+            child.material = child.material.map(processMat);
+          } else if (child.material) {
+            child.material = processMat(child.material);
           }
-        },
-        (error) => {
-          console.warn('Не удалось загрузить ' + modelCandidates[candidateIdx], error);
-          loadModel(candidateIdx + 1);
         }
-      );
+      });
+
+      console.log('Материалы в модели:', [...foundMaterials]);
+      scene.add(model);
+
+      // Центрируем вращение строго по объекту Tree
+      const treeObj = model.getObjectByName('Tree') || model;
+      const box = new THREE.Box3().setFromObject(treeObj);
+      const center = box.getCenter(new THREE.Vector3());
+      const size = box.getSize(new THREE.Vector3());
+
+      const maxDim = Math.max(size.x, size.y, size.z);
+      const distance = maxDim * 2.35;
+      controls.target.set(center.x, center.y + 0.1, center.z);
+      camera.position.set(center.x, center.y + maxDim * 0.35, center.z + distance);
+      controls.update();
+
+      startBtn.disabled = false;
+      startBtn.innerText = '▶ Запустить 3D-просмотр';
+      statusText.innerText = replacedLed > 0
+        ? 'Готово к запуску'
+        : 'Модель загружена (материал Video_Led не найден)';
     }
 
-    loadModel(0);
+    function onLoadProgress(xhr) {
+      if (xhr.lengthComputable) {
+        const percent = Math.round((xhr.loaded / xhr.total) * 100);
+        statusText.innerText = `Загрузка 3D-модели: ${percent}%`;
+      }
+    }
 
-    // 10. Запуск видео по клику
+    // Сначала пробуем Tree.glb, если на сервере файл с маленькой буквы — грузим tree.glb
+    loader.load(
+      'Tree.glb?v=' + Date.now(),
+      onModelLoaded,
+      onLoadProgress,
+      () => {
+        loader.load(
+          'tree.glb?v=' + Date.now(),
+          onModelLoaded,
+          onLoadProgress,
+          (err) => {
+            console.error('Ошибка загрузки модели:', err);
+            startBtn.innerText = 'Ошибка загрузки';
+            statusText.innerHTML = "<span style='color:#ff5555'>Не найден файл Tree.glb / tree.glb рядом с index.html</span>";
+          }
+        );
+      }
+    );
+
+    // 8. Запуск видео по клику
     startBtn.addEventListener('click', () => {
       video.play().then(() => {
         overlay.style.opacity = '0';
         setTimeout(() => overlay.style.display = 'none', 400);
       }).catch(err => {
         console.warn("Ошибка запуска видео:", err);
-        overlay.style.opacity = '0';
-        setTimeout(() => overlay.style.display = 'none', 400);
-        if (!videoReady) {
-          showErrorBanner('Видеофайл не загрузился. Проверьте наличие Video.mp4 / video.mp4 в репозитории.');
-        }
+        overlay.style.display = 'none';
       });
     });
 
-    // 11. Ресайз окна браузера
+    // 9. Ресайз окна браузера
     window.addEventListener('resize', () => {
       camera.aspect = window.innerWidth / window.innerHeight;
       camera.updateProjectionMatrix();
       renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
-    // 12. Рендер-цикл
+    // 10. Рендер-цикл
     function animate() {
       requestAnimationFrame(animate);
       controls.update();
