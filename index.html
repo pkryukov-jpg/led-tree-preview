@@ -84,10 +84,10 @@
     }
     #status {
       margin-top: 16px;
-      font-size: 14px;
+      font-size: 13px;
       color: #9aa0a6;
       text-align: center;
-      max-width: 600px;
+      max-width: 640px;
       line-height: 1.5;
       padding: 0 20px;
     }
@@ -102,7 +102,7 @@
 
   <div id="overlay">
     <button id="start-btn" disabled>Загрузка сцены...</button>
-    <div id="status">Подготовка 3D-модели...</div>
+    <div id="status">Подготовка 3D-модели (v4)...</div>
   </div>
 
   <div class="hint">↔ Зажмите левую кнопку мыши, чтобы вращать конструкцию вокруг оси</div>
@@ -131,10 +131,10 @@
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.outputEncoding = THREE.sRGBEncoding;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.95;
+    renderer.toneMappingExposure = 0.92;
     container.appendChild(renderer.domElement);
 
-    // Студийное окружение (нужно для хрома столбиков, но приглушено для матовых материалов)
+    // Студийное окружение (только для блеска хромированных столбиков)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     scene.environment = pmremGenerator.fromScene(new THREE.RoomEnvironment(), 0.04).texture;
 
@@ -147,15 +147,15 @@
     controls.minPolarAngle = 1.38;
     controls.maxPolarAngle = 1.38;
 
-    // 5. Направленный свет (даёт объём колонне и звезде без засветки)
-    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x1a1e26, 0.35);
+    // 5. Направленный свет (объём для колонны, звезды и пола без пересвета)
+    const hemiLight = new THREE.HemisphereLight(0xffffff, 0x151820, 0.3);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    const keyLight = new THREE.DirectionalLight(0xffffff, 0.75);
     keyLight.position.set(6, 10, 7);
     scene.add(keyLight);
 
-    const fillLight = new THREE.DirectionalLight(0xdbe8ff, 0.35);
+    const fillLight = new THREE.DirectionalLight(0xdbe8ff, 0.3);
     fillLight.position.set(-7, 6, -5);
     scene.add(fillLight);
 
@@ -173,12 +173,12 @@
       toneMapped: false
     });
 
-    // Глубокий чёрный сатин для крышек этажей (envMapIntensity = 0.05 убирает серый отсвет потолка!)
+    // Глубокий чёрный сатин для крышек этажей (без отражения белого потолка)
     const coverMaterial = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(0x0a0a0c),
-      roughness: 0.7,
+      color: new THREE.Color(0x060608),
+      roughness: 0.75,
       metalness: 0.0,
-      envMapIntensity: 0.05
+      envMapIntensity: 0.0
     });
 
     function isLedMaterial(mat) {
@@ -191,6 +191,12 @@
       if (!mat || !mat.name) return false;
       const name = mat.name.trim().toLowerCase();
       return name === 'cover' || name.startsWith('cover.') || name.includes('cover');
+    }
+
+    function hasLedChild(mesh) {
+      if (!mesh || !mesh.isMesh) return false;
+      if (Array.isArray(mesh.material)) return mesh.material.some(isLedMaterial);
+      return isLedMaterial(mesh.material);
     }
 
     // Автоматический подбор имени видеофайла
@@ -214,34 +220,50 @@
       let replacedCover = 0;
       const foundMaterials = new Set();
 
+      // Сначала находим группы, в которых лежит сама пирамида (соседние примитивы объекта Tree)
+      const treeGroups = new Set();
       model.traverse((child) => {
-        if (child.isMesh) {
-          const processMat = (mat) => {
+        if (hasLedChild(child) && child.parent && child.parent !== model) {
+          treeGroups.add(child.parent);
+        }
+      });
+
+      model.traverse((child) => {
+        if (!child.isMesh) return;
+
+        const childNameLower = (child.name || '').toLowerCase();
+        const isInTreeGroup = child.parent && treeGroups.has(child.parent) && !childNameLower.includes('star');
+
+        if (Array.isArray(child.material)) {
+          const containsLed = child.material.some(isLedMaterial);
+          child.material = child.material.map((mat) => {
             if (mat && mat.name) foundMaterials.add(mat.name);
             if (isLedMaterial(mat)) {
               replacedLed++;
               return ledMaterial;
             }
-            if (isCoverMaterial(mat)) {
+            // Любой второй материал на том же меше пирамиды (или с именем Cover) делаем чёрным
+            if (isCoverMaterial(mat) || containsLed || isInTreeGroup) {
               replacedCover++;
               return coverMaterial;
             }
-            // Для остальных нематовых/неметаллических объектов приглушаем белое окружение,
-            // чтобы колонна и пол не выгорали в сплошной белый/серый цвет
             if (mat && mat.isMeshStandardMaterial) {
-              if ((mat.metalness || 0) < 0.5) {
-                mat.envMapIntensity = 0.2;
-              } else {
-                mat.envMapIntensity = 1.0; // Металл столбиков остается блестящим
-              }
+              mat.envMapIntensity = (mat.metalness || 0) >= 0.5 ? 1.0 : 0.12;
             }
             return mat;
-          };
+          });
+        } else if (child.material) {
+          const mat = child.material;
+          if (mat.name) foundMaterials.add(mat.name);
 
-          if (Array.isArray(child.material)) {
-            child.material = child.material.map(processMat);
-          } else if (child.material) {
-            child.material = processMat(child.material);
+          if (isLedMaterial(mat)) {
+            replacedLed++;
+            child.material = ledMaterial;
+          } else if (isCoverMaterial(mat) || isInTreeGroup) {
+            replacedCover++;
+            child.material = coverMaterial;
+          } else if (mat.isMeshStandardMaterial) {
+            mat.envMapIntensity = (mat.metalness || 0) >= 0.5 ? 1.0 : 0.12;
           }
         }
       });
@@ -262,13 +284,8 @@
 
       startBtn.disabled = false;
       startBtn.innerText = '▶ Запустить 3D-просмотр';
-
-      if (replacedLed > 0 && replacedCover > 0) {
-        statusText.innerText = 'Готово к запуску';
-      } else {
-        const list = [...foundMaterials].join(', ') || 'нет имён';
-        statusText.innerText = `Готово (найденные материалы: ${list})`;
-      }
+      const matsList = [...foundMaterials].join(', ') || 'нет имён';
+      statusText.innerText = `Версия v4 · Экраны: ${replacedLed} · Крышки: ${replacedCover} · Материалы в файле: ${matsList}`;
     }
 
     function onLoadProgress(xhr) {
